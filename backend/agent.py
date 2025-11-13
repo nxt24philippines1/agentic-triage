@@ -31,9 +31,9 @@ else:
     load_dotenv()
 
 # Initialize LLM - Prioritize Replicate for CrewAI LLM
-# OpenAI API key is only needed for ChromaDB embeddings (not for LLM)
+# Note: Hugging Face embeddings are used for ChromaDB (no API key required)
 replicate_api_key = os.getenv("REPLICATE_API_TOKEN")
-openai_api_key = os.getenv("OPENAI_API_KEY")  # Only used for ChromaDB embeddings
+openai_api_key = os.getenv("OPENAI_API_KEY")  # Optional fallback for LLM only
 
 if replicate_api_key:
     # Use Replicate as primary LLM for CrewAI
@@ -59,7 +59,7 @@ else:
         "No LLM API key found. Please set one of the following in .env file:\n"
         "  - REPLICATE_API_TOKEN (recommended for LLM)\n"
         "  - OPENAI_API_KEY (fallback for LLM)\n"
-        "Note: OPENAI_API_KEY is required for ChromaDB embeddings even if using Replicate for LLM."
+        "Note: ChromaDB embeddings use Hugging Face (no API key required)."
     )
 
 # ============================================
@@ -101,43 +101,25 @@ root_dir = script_dir.parent
 chroma_db_path = str(root_dir / "chroma_db")
 data_dir = str(root_dir / "data")
 
-# Store OpenAI API key for ChromaDB embeddings (separate from LLM)
-# Note: ChromaDB requires OpenAI embeddings, not Replicate
+# ChromaDB system initialization (lazy loading)
+# Note: Uses Hugging Face embeddings (no API key required)
 _triage_system = None
-_chromadb_openai_key = openai_api_key  # Only for embeddings
 
 def get_triage_system() -> SimpleTriageSystem:
     """
     Get or create SimpleTriageSystem instance for ChromaDB access.
     Lazy initialization - only creates when actually needed.
     
-    Note: ChromaDB search uses OpenAI embeddings (text-embedding-3-small),
-    so OPENAI_API_KEY is required even if you're using Replicate for the LLM.
+    Note: ChromaDB search uses Hugging Face embeddings (all-MiniLM-L6-v2),
+    which runs locally and requires no API key.
     """
-    global _triage_system, _chromadb_openai_key
+    global _triage_system
     
     if _triage_system is None:
-        # Check if we have OpenAI API key (required for embeddings)
-        if not _chromadb_openai_key:
-            raise ValueError(
-                "OpenAI API key is required for ChromaDB search embeddings.\n"
-                "\n"
-                "Setup:\n"
-                "  - REPLICATE_API_TOKEN: For CrewAI LLM (agent reasoning)\n"
-                "  - OPENAI_API_KEY: For ChromaDB embeddings (document search)\n"
-                "\n"
-                "Both are needed because:\n"
-                "  - Replicate LLM: Handles agent tasks and analysis\n"
-                "  - OpenAI Embeddings: Powers ChromaDB vector search\n"
-                "\n"
-                "Please set OPENAI_API_KEY in your .env file for ChromaDB functionality."
-            )
-        
-        print("Initializing ChromaDB system with OpenAI embeddings...")
+        print("Initializing ChromaDB system with Hugging Face embeddings...")
         _triage_system = SimpleTriageSystem(
             data_dir=data_dir,
-            openai_api_key=_chromadb_openai_key,
-            embedding_model="text-embedding-3-small",
+            embedding_model="all-MiniLM-L6-v2",
             chroma_db_path=chroma_db_path,
             collection_name="knowledge_items"
         )
@@ -146,7 +128,7 @@ def get_triage_system() -> SimpleTriageSystem:
     return _triage_system
 
 print("✓ ChromaDB system will be initialized when needed (lazy loading)")
-print("  Note: Requires OPENAI_API_KEY for embeddings (separate from LLM)")
+print("  Note: Uses Hugging Face embeddings (no API key required)")
 
 # ============================================
 # CREWAI TOOLS
@@ -163,7 +145,7 @@ def search_chromadb_knowledge_base(query: str, n_results: int = 5) -> str:
     Returns:
         JSON string with search results containing document IDs, metadata, content preview, and similarity scores
     
-    Note: Requires OPENAI_API_KEY for embeddings, even if using Replicate for LLM.
+    Note: Uses Hugging Face embeddings (no API key required).
     """
     try:
         # Lazy initialization - only creates system when actually needed
@@ -195,7 +177,7 @@ print("✓ ChromaDB search tool created successfully!")
 # CREWAI TASKS (Task creation functions)
 # ============================================
 
-def create_search_knowledge_base_task(query: str, n_results: int = 10) -> Task:
+def create_search_knowledge_base_task(query: str, n_results: int = 5) -> Task:
     """Create Task 1: Search ChromaDB"""
     return Task(
         description=f"""Search the ChromaDB knowledge base for documents related to the query: '{query}'.
@@ -530,7 +512,7 @@ print("✓ Helper functions created successfully!")
 # ============================================
 # CREW ORCHESTRATION
 # ============================================
-def create_triage_crew(query: str, n_results: int = 10) -> Crew:
+def create_triage_crew(query: str, n_results: int = 5) -> Crew:
     """
     Create a crew with triage agent and all tasks
     
@@ -540,6 +522,53 @@ def create_triage_crew(query: str, n_results: int = 10) -> Crew:
     
     Returns:
         Crew instance with triage agent and tasks
+    """
+    # Use the global agent
+    return create_triage_crew_with_agent(query, n_results, triage_agent)
+
+def create_triage_agent_with_llm(llm_instance):
+    """
+    Create a triage agent with a specific LLM instance
+    
+    Args:
+        llm_instance: LLM instance to use
+    
+    Returns:
+        Agent instance configured with the LLM
+    """
+    return Agent(
+        role='Data Triage Specialist',
+        goal='Analyze data, extract and predict metadata, identify media types, and convert unstructured data into structured format',
+        backstory="""You are a senior manager and data analysis expert with years of experience in handling complex, 
+        unstructured data. You specialize in:
+        - Analyzing sparse and incomplete data to extract meaningful insights
+        - Understanding context from minimal information
+        - Identifying media types and file formats accurately
+        - Extracting and predicting metadata from various data sources
+        - Converting unstructured data into well-structured, organized formats
+        - Classifying documents by type, category, priority, and relevance
+        - Detecting patterns and relationships in data that others might miss
+        
+        Your expertise allows you to quickly assess data quality, determine appropriate categorization, 
+        and extract critical information even when data is incomplete or ambiguous. You excel at 
+        recognizing file types, understanding document structure, and predicting missing metadata 
+        based on content analysis and contextual clues.""",
+        llm=llm_instance,
+        verbose=True,
+        allow_delegation=False
+    )
+
+def create_triage_crew_with_agent(query: str, n_results: int, agent_instance):
+    """
+    Create a crew with a specific agent instance
+    
+    Args:
+        query: Search query for ChromaDB
+        n_results: Number of search results to return
+        agent_instance: Agent instance to use
+    
+    Returns:
+        Crew instance with the agent and tasks
     """
     # Create tasks dynamically with query and dependencies
     search_task = create_search_knowledge_base_task(query, n_results)
@@ -551,9 +580,9 @@ def create_triage_crew(query: str, n_results: int = 10) -> Crew:
         classify_task, media_type_task, analysis_task, metadata_task
     )
     
-    # Create crew with all tasks
+    # Create crew with specific agent
     crew = Crew(
-        agents=[triage_agent],
+        agents=[agent_instance],
         tasks=[
             search_task,
             analysis_task,
@@ -562,7 +591,7 @@ def create_triage_crew(query: str, n_results: int = 10) -> Crew:
             media_type_task,
             structured_data_task
         ],
-        process=Process.sequential,  # Execute tasks sequentially
+        process=Process.sequential,
         verbose=True
     )
     
@@ -587,12 +616,18 @@ def execute_triage_crew(query: str, n_results: int = 5, save_output: bool = True
     print(f"Number of results: {n_results}")
     print()
     
-    # Create crew
-    crew = create_triage_crew(query, n_results)
+    # Use the global agent (created with Replicate or OpenAI)
+    current_agent = triage_agent
+    current_llm = llm
+    used_llm_provider = "Replicate" if replicate_api_key else "OpenAI"
     
-    # Execute crew with retry logic for rate limits
+    # Create crew
+    crew = create_triage_crew_with_agent(query, n_results, current_agent)
+    
+    # Execute crew with retry logic for rate limits and Replicate failures
     max_retries = 3
     retry_delay = 1  # Start with 1 second
+    tried_openai_fallback = False
     
     for attempt in range(max_retries):
         try:
@@ -631,6 +666,8 @@ def execute_triage_crew(query: str, n_results: int = 5, save_output: bool = True
             
             print("=" * 60)
             print("Triage Crew Execution Complete")
+            if tried_openai_fallback:
+                print(f"Note: Successfully completed with OpenAI fallback after Replicate failure")
             print("=" * 60)
             
             return {
@@ -638,10 +675,20 @@ def execute_triage_crew(query: str, n_results: int = 5, save_output: bool = True
                 "result": clean_output,
                 "query": query,
                 "n_results": n_results,
-                "document_count": len(documents) if documents else 0
+                "document_count": len(documents) if documents else 0,
+                "llm_provider": "OpenAI (fallback)" if tried_openai_fallback else used_llm_provider
             }
         except Exception as e:
             error_str = str(e)
+            error_type = type(e).__name__
+            
+            # Check if it's a Replicate service error
+            is_replicate_error = (
+                "ReplicateException" in error_str or
+                "ServiceUnavailableError" in error_str or
+                "Replicate" in error_type or
+                "No response received from Replicate API" in error_str
+            )
             
             # Check if it's a rate limit error
             is_rate_limit = (
@@ -651,6 +698,35 @@ def execute_triage_crew(query: str, n_results: int = 5, save_output: bool = True
                 "tokens per min" in error_str.lower()
             )
             
+            # If Replicate fails and OpenAI is available, try fallback
+            if is_replicate_error and not tried_openai_fallback and openai_api_key:
+                print(f"\n⚠ Replicate API error: {error_str[:200]}")
+                print(f"   Attempting automatic fallback to OpenAI...")
+                print()
+                
+                # Create new agent with OpenAI
+                openai_llm = LLM(
+                    model="gpt-4o-mini",
+                    api_key=openai_api_key,
+                    temperature=0.3
+                )
+                openai_agent = create_triage_agent_with_llm(openai_llm)
+                
+                # Create new crew with OpenAI agent
+                crew = create_triage_crew_with_agent(query, n_results, openai_agent)
+                current_agent = openai_agent
+                current_llm = openai_llm
+                tried_openai_fallback = True
+                used_llm_provider = "OpenAI (fallback)"
+                
+                print("✓ Switched to OpenAI LLM")
+                print("   Model: gpt-4o-mini")
+                print()
+                
+                # Retry immediately with OpenAI
+                continue
+            
+            # Handle rate limit errors
             if is_rate_limit and attempt < max_retries - 1:
                 # Extract wait time from error if available
                 wait_time = retry_delay * (2 ** attempt)  # Exponential backoff
@@ -672,20 +748,35 @@ def execute_triage_crew(query: str, n_results: int = 5, save_output: bool = True
                 continue
             else:
                 # Not a rate limit error, or out of retries
-                print(f"Error executing crew: {e}")
-                if is_rate_limit:
+                print(f"\n❌ Error executing crew: {e}")
+                
+                if is_replicate_error:
+                    if openai_api_key:
+                        print(f"\n💡 Suggestions:")
+                        print(f"   - Replicate API may be experiencing issues")
+                        print(f"   - Fallback to OpenAI was attempted but also failed")
+                        print(f"   - Wait a few minutes and try again")
+                        print(f"   - Check Replicate status: https://status.replicate.com")
+                    else:
+                        print(f"\n💡 Suggestions:")
+                        print(f"   - Replicate API may be experiencing issues")
+                        print(f"   - Add OPENAI_API_KEY to .env for automatic fallback")
+                        print(f"   - Wait a few minutes and try again")
+                        print(f"   - Check Replicate status: https://status.replicate.com")
+                elif is_rate_limit:
                     print(f"\n💡 Suggestions:")
                     print(f"   - Wait a few minutes and try again")
                     print(f"   - Reduce n_results (currently: {n_results})")
                     print(f"   - Process documents in smaller batches")
-                    print(f"   - Check your OpenAI rate limits: https://platform.openai.com/account/rate-limits\n")
+                    print(f"   - Check your API rate limits\n")
                 
                 return {
                     "success": False,
                     "error": str(e),
                     "query": query,
                     "n_results": n_results,
-                    "is_rate_limit": is_rate_limit
+                    "is_rate_limit": is_rate_limit,
+                    "is_replicate_error": is_replicate_error
                 }
 
 print("✓ Crew orchestration functions created successfully!")

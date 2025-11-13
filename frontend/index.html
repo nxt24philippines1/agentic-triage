@@ -1,0 +1,456 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Agent Search Interface</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        .priority-critical { color: #dc2626; font-weight: 600; }
+        .priority-high { color: #ea580c; font-weight: 600; }
+        .priority-medium { color: #ca8a04; font-weight: 600; }
+        .priority-low { color: #16a34a; font-weight: 600; }
+        .status-badge {
+            display: inline-block;
+            padding: 0.25rem 0.75rem;
+            border-radius: 9999px;
+            font-size: 0.875rem;
+            font-weight: 500;
+        }
+        .status-new { background-color: #3b82f620; color: #3b82f6; }
+        .status-pending { background-color: #f59e0b20; color: #f59e0b; }
+        .status-active { background-color: #10b98120; color: #10b981; }
+        .status-review { background-color: #8b5cf620; color: #8b5cf6; }
+        .status-urgent { background-color: #ef444420; color: #ef4444; }
+        .status-resolved { background-color: #6b728020; color: #6b7280; }
+        .document-card {
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+        .document-card:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 25px rgba(0,0,0,0.1);
+        }
+        .fade-in {
+            animation: fadeIn 0.5s;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .loading-spinner {
+            border: 3px solid #f3f4f6;
+            border-top: 3px solid #3b82f6;
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body class="bg-gray-50 min-h-screen">
+    <div class="flex items-center justify-center min-h-screen p-4">
+        <div class="w-full max-w-6xl">
+            <!-- Header -->
+            <div class="text-center mb-8">
+                <h1 class="text-4xl md:text-5xl font-bold text-gray-800 mb-2">
+                    🔍 AI Agent Search Interface
+                </h1>
+                <p class="text-gray-600">Search and analyze documents with AI-powered triage</p>
+            </div>
+
+            <!-- Search Interface -->
+            <div class="bg-white rounded-2xl shadow-lg p-6 md:p-8 mb-8">
+                <div class="space-y-4">
+                    <div>
+                        <label for="searchQuery" class="block text-sm font-medium text-gray-700 mb-2">
+                            Enter your search query
+                        </label>
+                        <input
+                            type="text"
+                            id="searchQuery"
+                            placeholder="e.g., customer support, financial statements, security"
+                            class="w-full px-4 py-3 text-lg border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none transition"
+                        />
+                    </div>
+                    
+                    <div class="flex flex-col sm:flex-row gap-4 items-end">
+                        <div class="flex-1">
+                            <label for="nResults" class="block text-sm font-medium text-gray-700 mb-2">
+                                Number of results: <span id="nResultsValue">5</span>
+                            </label>
+                            <input
+                                type="range"
+                                id="nResults"
+                                min="1"
+                                max="50"
+                                value="5"
+                                class="w-full"
+                                oninput="document.getElementById('nResultsValue').textContent = this.value"
+                            />
+                        </div>
+                        <button
+                            onclick="handleSearch()"
+                            id="searchButton"
+                            class="w-full sm:w-auto px-8 py-3 bg-blue-600 text-white text-lg font-semibold rounded-lg hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 transition disabled:opacity-50 disabled:cursor-not-allowed"
+                        >
+                            🤖 Ask AI
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Results Display Area -->
+            <div id="resultsArea" class="hidden">
+                <!-- Metrics -->
+                <div id="metrics" class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6"></div>
+                
+                <!-- Results Title -->
+                <h2 class="text-2xl font-bold text-gray-800 mb-4">📊 Search Results</h2>
+                
+                <!-- Documents Container -->
+                <div id="documentsContainer" class="space-y-6"></div>
+            </div>
+
+            <!-- Loading Indicator -->
+            <div id="loadingIndicator" class="hidden text-center py-12">
+                <div class="loading-spinner mx-auto mb-4"></div>
+                <p class="text-gray-600 text-lg">🔍 Searching documents and analyzing with AI...</p>
+            </div>
+
+            <!-- Error Display -->
+            <div id="errorDisplay" class="hidden bg-red-50 border border-red-200 rounded-lg p-4 mb-6">
+                <div class="flex items-start">
+                    <span class="text-red-600 text-xl mr-2">❌</span>
+                    <div class="flex-1">
+                        <h3 class="font-semibold text-red-800 mb-1" id="errorTitle">Error</h3>
+                        <p class="text-red-700" id="errorMessage"></p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Info Message -->
+            <div id="infoMessage" class="hidden bg-blue-50 border border-blue-200 rounded-lg p-4 mb-6">
+                <div class="flex items-start">
+                    <span class="text-blue-600 text-xl mr-2">ℹ️</span>
+                    <p class="text-blue-700" id="infoMessageText"></p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const API_BASE_URL = 'http://localhost:8000';
+        const API_SEARCH_ENDPOINT = `${API_BASE_URL}/api/search`;
+
+        function getPriorityClass(priority) {
+            const priorityLower = priority.toLowerCase();
+            if (priorityLower === 'critical') return 'priority-critical';
+            if (priorityLower === 'high') return 'priority-high';
+            if (priorityLower === 'medium') return 'priority-medium';
+            if (priorityLower === 'low') return 'priority-low';
+            return '';
+        }
+
+        function getStatusClass(status) {
+            const statusLower = status.toLowerCase();
+            return `status-${statusLower}`;
+        }
+
+        function formatTimestamp(timestamp) {
+            try {
+                const date = new Date(timestamp);
+                return date.toLocaleString();
+            } catch {
+                return timestamp;
+            }
+        }
+
+        function showError(title, message) {
+            document.getElementById('errorTitle').textContent = title;
+            document.getElementById('errorMessage').textContent = message;
+            document.getElementById('errorDisplay').classList.remove('hidden');
+            document.getElementById('infoMessage').classList.add('hidden');
+        }
+
+        function showInfo(message) {
+            document.getElementById('infoMessageText').textContent = message;
+            document.getElementById('infoMessage').classList.remove('hidden');
+            document.getElementById('errorDisplay').classList.add('hidden');
+        }
+
+        function hideMessages() {
+            document.getElementById('errorDisplay').classList.add('hidden');
+            document.getElementById('infoMessage').classList.add('hidden');
+        }
+
+        function displayMetrics(metadata, searchTime) {
+            const metricsContainer = document.getElementById('metrics');
+            metricsContainer.innerHTML = `
+                <div class="bg-white rounded-lg p-4 shadow">
+                    <div class="text-sm text-gray-600">Total Documents</div>
+                    <div class="text-2xl font-bold text-gray-800">${metadata.total_documents || 0}</div>
+                </div>
+                <div class="bg-white rounded-lg p-4 shadow">
+                    <div class="text-sm text-gray-600">Query</div>
+                    <div class="text-lg font-semibold text-gray-800 truncate">${metadata.query || 'N/A'}</div>
+                </div>
+                <div class="bg-white rounded-lg p-4 shadow">
+                    <div class="text-sm text-gray-600">Search Time</div>
+                    <div class="text-2xl font-bold text-gray-800">${searchTime ? searchTime.toFixed(2) + 's' : 'N/A'}</div>
+                </div>
+                <div class="bg-white rounded-lg p-4 shadow">
+                    <div class="text-sm text-gray-600">Version</div>
+                    <div class="text-2xl font-bold text-gray-800">${metadata.version || '1.0'}</div>
+                </div>
+            `;
+        }
+
+        function displayDocument(doc, index) {
+            const classification = doc.classification || {};
+            const metadata = doc.metadata || {};
+            const analysis = doc.analysis || {};
+            const mediaInfo = doc.media_info || {};
+
+            const priorityClass = getPriorityClass(classification.priority || 'medium');
+            const statusClass = getStatusClass(classification.status || 'new');
+
+            const html = `
+                <div class="document-card bg-white rounded-xl shadow-lg p-6 fade-in">
+                    <!-- Header -->
+                    <div class="flex flex-col md:flex-row md:items-center md:justify-between mb-4 pb-4 border-b">
+                        <div class="flex-1 mb-2 md:mb-0">
+                            <h3 class="text-xl font-bold text-gray-800">📄 ${doc.file_name || 'Unknown File'}</h3>
+                        </div>
+                        <div class="flex gap-2 flex-wrap">
+                            <span class="px-3 py-1 bg-gray-100 text-gray-700 rounded-full text-sm font-medium">
+                                ${(doc.file_type || 'unknown').toUpperCase()}
+                            </span>
+                            <span class="px-3 py-1 ${statusClass} rounded-full text-sm font-medium status-badge">
+                                ${classification.status || 'new'}
+                            </span>
+                            <span class="px-3 py-1 ${priorityClass} text-sm font-medium">
+                                Priority: ${(classification.priority || 'medium').toUpperCase()}
+                            </span>
+                        </div>
+                    </div>
+
+                    <!-- Classification -->
+                    <div class="mb-4">
+                        <div class="flex flex-wrap gap-2">
+                            <span class="px-3 py-1 bg-blue-100 text-blue-700 rounded-full text-sm">
+                                Type: ${classification.type || 'unknown'}
+                            </span>
+                            <span class="px-3 py-1 bg-gray-100 text-gray-700 rounded-full text-sm">
+                                Category: ${classification.category || 'unknown'}
+                            </span>
+                        </div>
+                    </div>
+
+                    <!-- Metadata -->
+                    ${metadata.title || metadata.author || metadata.date || metadata.department ? `
+                    <div class="mb-4 pb-4 border-b">
+                        <h4 class="font-semibold text-gray-700 mb-2">📋 Metadata</h4>
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-2 text-sm">
+                            ${metadata.title ? `<div><span class="font-medium">Title:</span> ${metadata.title}</div>` : ''}
+                            ${metadata.author && metadata.author !== 'Not Available' ? `<div><span class="font-medium">Author:</span> ${metadata.author}</div>` : ''}
+                            ${metadata.date ? `<div><span class="font-medium">Date:</span> ${metadata.date}</div>` : ''}
+                            ${metadata.department ? `<div><span class="font-medium">Department:</span> ${metadata.department}</div>` : ''}
+                            ${metadata.source ? `<div><span class="font-medium">Source:</span> ${metadata.source}</div>` : ''}
+                        </div>
+                        ${metadata.tags && metadata.tags.length > 0 ? `
+                            <div class="mt-2">
+                                <span class="font-medium text-sm">Tags:</span>
+                                <div class="flex flex-wrap gap-1 mt-1">
+                                    ${metadata.tags.slice(0, 5).map(tag => `
+                                        <span class="px-2 py-1 bg-gray-100 text-gray-700 rounded text-xs">${tag}</span>
+                                    `).join('')}
+                                </div>
+                            </div>
+                        ` : ''}
+                    </div>
+                    ` : ''}
+
+                    <!-- Analysis (Collapsible) -->
+                    ${analysis.topics || analysis.keywords || analysis.summary ? `
+                    <div class="mb-4">
+                        <details class="group">
+                            <summary class="cursor-pointer font-semibold text-gray-700 mb-2 list-none">
+                                <span class="flex items-center">
+                                    📊 Analysis Details
+                                    <span class="ml-2 transform group-open:rotate-90 transition">▶</span>
+                                </span>
+                            </summary>
+                            <div class="mt-2 space-y-2 text-sm">
+                                ${analysis.topics && analysis.topics.length > 0 ? `
+                                    <div>
+                                        <span class="font-medium">Topics:</span>
+                                        <p class="text-gray-600">${analysis.topics.join(', ')}</p>
+                                    </div>
+                                ` : ''}
+                                ${analysis.keywords && analysis.keywords.length > 0 ? `
+                                    <div>
+                                        <span class="font-medium">Keywords:</span>
+                                        <div class="flex flex-wrap gap-1 mt-1">
+                                            ${analysis.keywords.slice(0, 10).map(keyword => `
+                                                <span class="px-2 py-1 bg-gray-100 text-gray-700 rounded text-xs">${keyword}</span>
+                                            `).join('')}
+                                        </div>
+                                    </div>
+                                ` : ''}
+                                ${analysis.summary ? `
+                                    <div class="bg-blue-50 border border-blue-200 rounded p-3">
+                                        <span class="font-medium">Summary:</span>
+                                        <p class="text-gray-700 mt-1">${analysis.summary}</p>
+                                    </div>
+                                ` : ''}
+                                ${analysis.entities && analysis.entities.length > 0 ? `
+                                    <div>
+                                        <span class="font-medium">Entities:</span>
+                                        <ul class="list-disc list-inside text-gray-600 mt-1">
+                                            ${analysis.entities.map(entity => `
+                                                <li>
+                                                    ${typeof entity === 'object' && entity.type && entity.name
+                                                        ? `<strong>${entity.type}:</strong> ${entity.name}`
+                                                        : entity
+                                                    }
+                                                </li>
+                                            `).join('')}
+                                        </ul>
+                                    </div>
+                                ` : ''}
+                            </div>
+                        </details>
+                    </div>
+                    ` : ''}
+
+                    <!-- Content Preview -->
+                    ${doc.content_preview ? `
+                    <div class="mb-4 pb-4 border-b">
+                        <h4 class="font-semibold text-gray-700 mb-2">📝 Content Preview</h4>
+                        <p class="text-gray-600 text-sm">${doc.content_preview.length > 500 ? doc.content_preview.substring(0, 500) + '...' : doc.content_preview}</p>
+                    </div>
+                    ` : ''}
+
+                    <!-- Media Info (Collapsible) -->
+                    ${mediaInfo.mime_type || mediaInfo.format_details ? `
+                    <div>
+                        <details class="group">
+                            <summary class="cursor-pointer font-semibold text-gray-700 mb-2 list-none">
+                                <span class="flex items-center">
+                                    📎 Media Information
+                                    <span class="ml-2 transform group-open:rotate-90 transition">▶</span>
+                                </span>
+                            </summary>
+                            <div class="mt-2 grid grid-cols-1 md:grid-cols-2 gap-2 text-sm">
+                                ${mediaInfo.mime_type ? `<div><span class="font-medium">MIME Type:</span> ${mediaInfo.mime_type}</div>` : ''}
+                                ${mediaInfo.format_details ? `<div><span class="font-medium">Format:</span> ${mediaInfo.format_details}</div>` : ''}
+                                ${mediaInfo.file_size && mediaInfo.file_size !== 'Not Available' ? `<div><span class="font-medium">File Size:</span> ${mediaInfo.file_size}</div>` : ''}
+                                ${mediaInfo.encoding_information ? `<div><span class="font-medium">Encoding:</span> ${mediaInfo.encoding_information}</div>` : ''}
+                            </div>
+                        </details>
+                    </div>
+                    ` : ''}
+                </div>
+            `;
+            return html;
+        }
+
+        async function handleSearch() {
+            const query = document.getElementById('searchQuery').value.trim();
+            const nResults = parseInt(document.getElementById('nResults').value) || 5;
+            
+            if (!query) {
+                showError('Validation Error', 'Please enter a search query');
+                return;
+            }
+
+            // Hide previous results and errors
+            document.getElementById('resultsArea').classList.add('hidden');
+            hideMessages();
+
+            // Show loading indicator
+            document.getElementById('loadingIndicator').classList.remove('hidden');
+            document.getElementById('searchButton').disabled = true;
+
+            const startTime = performance.now();
+
+            try {
+                const response = await fetch(API_SEARCH_ENDPOINT, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({
+                        query: query,
+                        n_results: nResults
+                    })
+                });
+
+                const endTime = performance.now();
+                const searchTime = (endTime - startTime) / 1000;
+
+                if (!response.ok) {
+                    const errorData = await response.json().catch(() => ({ detail: { message: 'Unknown error' } }));
+                    const errorDetail = errorData.detail || {};
+                    
+                    if (response.status === 400) {
+                        showError('Validation Error', errorDetail.message || 'Invalid request parameters');
+                    } else if (response.status === 429) {
+                        showError('Rate Limit', 'API rate limit exceeded. Please wait a moment and try again.');
+                    } else if (response.status === 503) {
+                        showError('Service Unavailable', 'The AI service is temporarily unavailable. This may be due to Replicate API issues.');
+                    } else {
+                        showError('API Error', errorDetail.message || `HTTP ${response.status}: ${response.statusText}`);
+                    }
+                    return;
+                }
+
+                const data = await response.json();
+                const documents = data.documents || [];
+                const metadata = data.metadata || {};
+
+                // Hide loading
+                document.getElementById('loadingIndicator').classList.add('hidden');
+
+                if (documents.length === 0) {
+                    showInfo('No documents found. Try a different search query.');
+                    return;
+                }
+
+                // Display metrics
+                displayMetrics(metadata, searchTime);
+
+                // Display documents
+                const container = document.getElementById('documentsContainer');
+                container.innerHTML = documents.map((doc, index) => displayDocument(doc, index)).join('');
+
+                // Show results area
+                document.getElementById('resultsArea').classList.remove('hidden');
+
+            } catch (error) {
+                document.getElementById('loadingIndicator').classList.add('hidden');
+                
+                if (error.name === 'TypeError' && error.message.includes('fetch')) {
+                    showError('Connection Error', 'Could not connect to API. Make sure the API server is running at http://localhost:8000');
+                } else {
+                    showError('Error', error.message || 'An unexpected error occurred');
+                }
+            } finally {
+                document.getElementById('searchButton').disabled = false;
+            }
+        }
+
+        // Allow Enter key to trigger search
+        document.getElementById('searchQuery').addEventListener('keypress', function(e) {
+            if (e.key === 'Enter') {
+                handleSearch();
+            }
+        });
+    </script>
+</body>
+</html>
+

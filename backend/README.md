@@ -9,6 +9,7 @@ An intelligent system for processing and organizing knowledge repository items u
 - [Usage](#usage)
   - [Phase 1: Process Files](#phase-1-process-files)
   - [Phase 2: Run AI Triage Agent](#phase-2-run-ai-triage-agent)
+  - [Phase 3: REST API (Optional)](#phase-3-rest-api-optional)
 - [File Types Supported](#file-types-supported)
 - [AI Triage Agent System](#ai-triage-agent-system)
 - [Architecture](#architecture)
@@ -24,20 +25,33 @@ An intelligent system for processing and organizing knowledge repository items u
 - **Multi-format Support**: Process PDF, DOCX, PPTX, images (JPG, PNG, etc.), videos (MP4, AVI, etc.), and JSON files
 - **Content Extraction**: Extract text from documents and metadata from images/videos
 - **Text Chunking**: Intelligent text chunking with overlap for better embeddings
-- **Embeddings**: Create embeddings using OpenAI embedding models
+- **Embeddings**: Create embeddings using Hugging Face sentence-transformers models
 - **Vector Storage**: Store and search documents in ChromaDB
 - **AI-Powered Triage Agent**: CrewAI agent for analyzing data, extracting metadata, and classifying documents
 - **Automated Classification**: Classify documents by type, category, priority, and status
 - **Metadata Prediction**: Predict missing metadata fields based on content analysis
 - **Structured Output**: Convert unstructured data into structured JSON format
+- **REST API**: FastAPI-based REST API for document search and triage with interactive documentation
 
 ## Setup
 
 ### 1. Install Dependencies
 
 ```bash
-pip install -r requirements.txt
+pip install --no-warn-script-location -r requirements.txt
 ```
+
+**Note:** The `--no-warn-script-location` flag suppresses warnings about scripts not being on PATH. To suppress these warnings globally, you can create a pip configuration file:
+- **On Windows:** Create `%APPDATA%\pip\pip.ini` with:
+  ```ini
+  [global]
+  no-warn-script-location = true
+  ```
+- **On Linux/Mac:** Create `~/.pip/pip.conf` with:
+  ```ini
+  [global]
+  no-warn-script-location = true
+  ```
 
 ### 2. Set Environment Variables
 
@@ -103,10 +117,11 @@ data/
 
 ### Overview
 
-The system works in two phases:
+The system works in three phases:
 
 1. **Phase 1: Process Files** - Process all files in `data/` folder and create embeddings in ChromaDB
 2. **Phase 2: Triage Documents** - Use AI agent to analyze, classify, and extract metadata from documents
+3. **Phase 3: REST API (Optional)** - Expose search and triage functionality via REST API
 
 ### Phase 1: Process Files
 
@@ -204,6 +219,250 @@ else:
     print(f"Error: {results['error']}")
 ```
 
+### Phase 3: REST API (Optional)
+
+The system includes a FastAPI REST API for searching and triaging documents.
+
+#### Starting the API Server
+
+```bash
+cd backend
+python api.py
+```
+
+Or specify a custom port:
+
+```bash
+python api.py 8080
+```
+
+The API will be available at:
+- API: `http://localhost:8000`
+- Interactive Documentation: `http://localhost:8000/docs`
+- Health Check: `http://localhost:8000/health`
+- OpenAPI Schema: `http://localhost:8000/openapi.json`
+
+#### API Endpoints
+
+##### 1. GET `/` - Root Endpoint
+
+Returns API information and available endpoints.
+
+**Example Request:**
+```bash
+curl http://localhost:8000/
+```
+
+**Example Response:**
+```json
+{
+  "name": "Agentic Triage API",
+  "version": "1.0.0",
+  "description": "REST API for searching and triaging documents using CrewAI",
+  "endpoints": {
+    "search": "/api/search (POST)",
+    "health": "/health (GET)",
+    "docs": "/docs (GET)",
+    "openapi": "/openapi.json (GET)"
+  }
+}
+```
+
+##### 2. GET `/health` - Health Check
+
+Returns API health status.
+
+**Example Request:**
+```bash
+curl http://localhost:8000/health
+```
+
+**Example Response:**
+```json
+{
+  "status": "healthy",
+  "timestamp": "2024-01-15T10:30:00.123456",
+  "service": "Agentic Triage API"
+}
+```
+
+##### 3. POST `/api/search` - Search and Triage Documents
+
+Searches ChromaDB and executes the full triage workflow.
+
+**Request Body:**
+```json
+{
+  "query": "customer support",
+  "n_results": 5
+}
+```
+
+**Parameters:**
+- `query` (string, required): Search query string (min length: 1)
+- `n_results` (integer, optional): Number of results to return (default: 5, min: 1, max: 50)
+
+**Example Request (cURL):**
+```bash
+curl -X POST "http://localhost:8000/api/search" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "query": "customer support",
+    "n_results": 5
+  }'
+```
+
+**Example Request (Python):**
+```python
+import requests
+
+response = requests.post(
+    "http://localhost:8000/api/search",
+    json={
+        "query": "customer support",
+        "n_results": 5
+    }
+)
+
+if response.status_code == 200:
+    result = response.json()
+    print(f"Found {result['metadata']['total_documents']} documents")
+    for doc in result['documents']:
+        print(f"- {doc.get('file_name', 'Unknown')}")
+else:
+    print(f"Error: {response.status_code}")
+    print(response.json())
+```
+
+**Example Response:**
+```json
+{
+  "metadata": {
+    "query": "customer support",
+    "n_results": 5,
+    "timestamp": "2024-01-15T10:30:00.123456",
+    "version": "1.0",
+    "total_documents": 3
+  },
+  "documents": [
+    {
+      "document_id": "support_ticket_chunk_0",
+      "file_name": "support_ticket.pdf",
+      "file_type": "pdf",
+      "media_type": "document",
+      "classification": {
+        "type": "support-ticket",
+        "category": "customer-service",
+        "priority": "high",
+        "status": "new"
+      },
+      "metadata": {
+        "title": "Customer Support Request",
+        "author": "customer@example.com",
+        "date": "2024-01-15",
+        "tags": ["support", "customer"],
+        "department": "customer-support",
+        "source": "user-query"
+      },
+      "analysis": {
+        "topics": ["customer support", "technical issue"],
+        "keywords": ["support", "issue", "help"],
+        "entities": ["Customer Support Team"],
+        "summary": "Customer requesting assistance with technical issue"
+      },
+      "media_info": {
+        "format": "pdf",
+        "mime_type": "application/pdf"
+      },
+      "content_preview": "I need help with..."
+    }
+  ]
+}
+```
+
+**Error Responses:**
+
+**400 Bad Request** (Invalid parameters):
+```json
+{
+  "error": "Invalid request",
+  "message": "Query parameter is required and cannot be empty",
+  "query": "",
+  "n_results": 5
+}
+```
+
+**429 Too Many Requests** (Rate limit exceeded):
+```json
+{
+  "error": "Triage execution failed",
+  "message": "Rate limit reached for gpt-4o-mini",
+  "query": "customer support",
+  "n_results": 5,
+  "is_rate_limit": true
+}
+```
+
+**500 Internal Server Error**:
+```json
+{
+  "error": "Internal server error",
+  "message": "Error details here",
+  "query": "customer support",
+  "n_results": 5,
+  "is_rate_limit": false
+}
+```
+
+#### Using the API
+
+**Python Example:**
+```python
+import requests
+from typing import Dict, Any
+
+def search_documents(query: str, n_results: int = 5) -> Dict[str, Any]:
+    """Search and triage documents via API"""
+    response = requests.post(
+        "http://localhost:8000/api/search",
+        json={"query": query, "n_results": n_results}
+    )
+    response.raise_for_status()
+    return response.json()
+
+# Usage
+results = search_documents("security vulnerability", 10)
+for doc in results["documents"]:
+    print(f"File: {doc['file_name']}")
+    print(f"Category: {doc['classification']['category']}")
+    print(f"Priority: {doc['classification']['priority']}")
+    print()
+```
+
+**JavaScript/Node.js Example:**
+```javascript
+async function searchDocuments(query, nResults = 5) {
+  const response = await fetch('http://localhost:8000/api/search', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ query, n_results: nResults })
+  });
+  
+  if (!response.ok) {
+    throw new Error(`API error: ${response.status}`);
+  }
+  
+  return await response.json();
+}
+
+// Usage
+const results = await searchDocuments('customer support', 5);
+console.log(`Found ${results.metadata.total_documents} documents`);
+results.documents.forEach(doc => {
+  console.log(`- ${doc.file_name}: ${doc.classification.category}`);
+});
+```
+
 ## File Types Supported
 
 - **PDF**: Text extraction using pypdf
@@ -295,6 +554,12 @@ The agent generates structured JSON with the following schema:
    - 6 sequential tasks for document analysis and classification
    - Crew orchestration for task execution
 
+3. **api.py**: FastAPI REST API for document search and triage
+   - `POST /api/search`: Search and triage documents endpoint
+   - `GET /health`: Health check endpoint
+   - `GET /`: Root endpoint with API information
+   - Interactive documentation at `/docs`
+
 ### Data Flow
 
 #### Phase 1: Document Processing (main.py)
@@ -312,28 +577,38 @@ The agent generates structured JSON with the following schema:
 5. Identify media types and technical metadata
 6. Convert to structured JSON format
 
+#### Phase 3: REST API (api.py - Optional)
+1. Start FastAPI server
+2. Accept HTTP POST requests to `/api/search`
+3. Execute triage crew workflow
+4. Return structured JSON response
+5. Support health checks and interactive documentation
+
 ## Configuration
 
 ### Embedding Model
 
-Default: `text-embedding-3-small` (OpenAI)
+Default: `all-MiniLM-L6-v2` (Hugging Face)
 
 You can change it in `process_data_folder()`:
 
 ```python
-from main import process_data_folder
+from main import SimpleTriageSystem
 
-results = process_data_folder(
-    embedding_model="text-embedding-3-large",  # or "text-embedding-ada-002"
+system = SimpleTriageSystem(
+    embedding_model="all-mpnet-base-v2",  # or other sentence-transformers models
     chunk_size=1500,
     chunk_overlap=300
 )
 ```
 
-Available OpenAI embedding models:
-- `text-embedding-3-small` (recommended, cost-effective)
-- `text-embedding-3-large` (larger, more capable)
-- `text-embedding-ada-002` (older but still supported)
+Available Hugging Face embedding models (sentence-transformers):
+- `all-MiniLM-L6-v2` (default, fast and efficient, 384 dimensions)
+- `all-mpnet-base-v2` (higher quality, 768 dimensions)
+- `sentence-transformers/all-MiniLM-L12-v2` (larger, more accurate)
+- See [sentence-transformers models](https://www.sbert.net/docs/pretrained_models.html) for more options
+
+**Note**: Embeddings run locally using Hugging Face sentence-transformers (no API key required).
 
 ### Text Chunking
 
@@ -388,10 +663,12 @@ The system automatically:
 ## Requirements
 
 - Python 3.8+
-- OpenAI API key (for embeddings and agent LLM)
+- OpenAI API key or Replicate API token (for LLM)
 - ChromaDB (embedded, no separate server needed)
 - CrewAI (for agent system)
+- FastAPI and uvicorn (for REST API)
 - pypdf, python-docx, python-pptx, pillow (for file processing)
+- sentence-transformers (for Hugging Face embeddings)
 
 ## Quick Start Guide
 
@@ -399,7 +676,7 @@ The system automatically:
 
 ```bash
 # Install dependencies
-pip install -r requirements.txt
+pip install --no-warn-script-location -r requirements.txt
 
 # Create .env file with OpenAI API key
 echo "OPENAI_API_KEY=your_api_key_here" > .env
@@ -444,6 +721,28 @@ This will:
 - Generate structured JSON output
 - Save results to `triage_results.json`
 
+### Step 5: Start REST API (Optional)
+
+```bash
+# Start API server (default port 8000)
+python api.py
+
+# Or specify custom port
+python api.py 8080
+```
+
+This will:
+- Start FastAPI server at `http://localhost:8000`
+- Provide REST API for document search and triage
+- Interactive documentation at `http://localhost:8000/docs`
+
+**Example API call:**
+```bash
+curl -X POST "http://localhost:8000/api/search" \
+  -H "Content-Type: application/json" \
+  -d '{"query": "customer support", "n_results": 5}'
+```
+
 ## Important Notes
 
 ### File Processing
@@ -460,11 +759,18 @@ This will:
 - Default location: `chroma_db/` at root level
 - Collection name: `knowledge_items` (configurable)
 
-### OpenAI API
-- Embeddings require OpenAI API key
-- Agent LLM uses OpenAI GPT-4o-mini (costs apply based on usage)
-- OpenAI embeddings are generated via API (costs apply based on usage)
-- API calls are made for each document chunk and agent task execution
+### Embeddings
+- Embeddings use Hugging Face sentence-transformers (no API key required)
+- Embeddings run locally on your machine
+- Default model: `all-MiniLM-L6-v2` (384 dimensions, fast and efficient)
+- Models are downloaded automatically on first use (~80MB)
+
+### LLM API
+- Agent LLM uses Replicate (primary) or OpenAI (fallback)
+- Set `REPLICATE_API_TOKEN` in `.env` for Replicate LLM (recommended)
+- Set `OPENAI_API_KEY` in `.env` for OpenAI LLM (fallback)
+- API calls are made for each agent task execution
+- Costs apply based on usage (Replicate or OpenAI)
 
 ### Agent System
 - Agent results are saved to `triage_results.json` at root level
@@ -501,14 +807,23 @@ python main.py
 
 **Note**: The system processes all files it recognizes in the `data/` directory. Ensure files have valid extensions.
 
-### OpenAI API Errors
+### LLM API Errors
 
-If embedding or LLM API calls fail:
-- Check API key is set correctly
-- Verify API key has sufficient credits
+If LLM API calls fail:
+- Check API key is set correctly (`REPLICATE_API_TOKEN` or `OPENAI_API_KEY`)
+- Verify API key has sufficient credits/quota
 - Check internet connection
 - Verify API rate limits and quotas
 - Check for API service outages
+- Use Replicate as primary (recommended) to reduce rate limit issues
+
+### Embedding Errors
+
+If embedding creation fails:
+- Check disk space (models are cached locally)
+- Verify internet connection (for model download)
+- Check sentence-transformers installation
+- Try a different embedding model if needed
 
 ### ChromaDB Errors
 
@@ -522,14 +837,24 @@ If embedding storage fails:
 
 If agent execution fails:
 - Ensure ChromaDB has data (run `main.py` first)
-- Check OpenAI API key is set correctly
+- Check LLM API key is set correctly (`REPLICATE_API_TOKEN` or `OPENAI_API_KEY`)
 - Verify agent can access ChromaDB (check paths)
 - Check LLM API rate limits and quotas
+- Use Replicate as primary to reduce rate limit issues
+
+### API Errors
+
+If REST API fails:
+- Ensure API server is running (`python api.py`)
+- Check ChromaDB has data (run `main.py` first)
+- Verify LLM API keys are set correctly
+- Check API server logs for detailed error messages
+- Ensure port is not already in use (default: 8000)
 
 ### Import Errors
 
 If you get import errors:
-- Ensure all dependencies are installed: `pip install -r requirements.txt`
+- Ensure all dependencies are installed: `pip install --no-warn-script-location -r requirements.txt`
 - Check Python version (3.8+)
 - Verify CrewAI is installed: `pip install crewai`
 - Check that `main.py` and `agent.py` are in the same directory
@@ -540,7 +865,7 @@ If you get import errors:
 
 ```bash
 # 1. Setup (one-time)
-pip install -r requirements.txt
+pip install --no-warn-script-location -r requirements.txt
 echo "OPENAI_API_KEY=your_api_key" > .env
 
 # 2. Prepare data
@@ -591,6 +916,7 @@ nxt24/
 ├── backend/
 │   ├── main.py              # File processing and ChromaDB integration
 │   ├── agent.py             # CrewAI agent system
+│   ├── api.py               # FastAPI REST API
 │   ├── requirements.txt     # Python dependencies
 │   ├── README.md           # This file
 │   └── .env                # Environment variables (create this)

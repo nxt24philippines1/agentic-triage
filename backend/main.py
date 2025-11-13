@@ -1,6 +1,6 @@
 """
 Simplified Agentic Triage System
-Processes all files in data folder, creates OpenAI embeddings, and stores in ChromaDB
+Processes all files in data folder, creates Hugging Face embeddings, and stores in ChromaDB
 """
 
 import os
@@ -12,8 +12,8 @@ import mimetypes
 # Load environment variables from .env file
 from dotenv import load_dotenv
 
-# OpenAI for embeddings
-from openai import OpenAI
+# Hugging Face for embeddings
+from sentence_transformers import SentenceTransformer
 
 # ChromaDB for vector storage
 import chromadb
@@ -66,8 +66,7 @@ class SimpleTriageSystem:
     def __init__(
         self,
         data_dir: str = "data",
-        openai_api_key: Optional[str] = None,
-        embedding_model: str = "text-embedding-3-small",
+        embedding_model: str = "all-MiniLM-L6-v2",
         chroma_db_path: str = "chroma_db",
         collection_name: str = "knowledge_items",
         chunk_size: int = 1000,
@@ -78,25 +77,23 @@ class SimpleTriageSystem:
         
         Args:
             data_dir: Directory containing files to process
-            openai_api_key: OpenAI API key (uses OPENAI_API_KEY env var if not provided)
-            embedding_model: OpenAI embedding model to use
+            embedding_model: Hugging Face embedding model to use (default: all-MiniLM-L6-v2)
             chroma_db_path: Path to ChromaDB database
             collection_name: Name of ChromaDB collection
             chunk_size: Size of text chunks in characters (default: 1000)
             chunk_overlap: Overlap between chunks in characters (default: 200)
         """
         self.data_dir = Path(data_dir)
-        self.embedding_model = embedding_model
+        self.embedding_model_name = embedding_model or "all-MiniLM-L6-v2"
         self.collection_name = collection_name
         self.chunk_size = chunk_size
         self.chunk_overlap = chunk_overlap
         
-        # Initialize OpenAI client
-        self.openai_api_key = openai_api_key or os.getenv("OPENAI_API_KEY")
-        if not self.openai_api_key:
-            raise ValueError("OpenAI API key is required. Set OPENAI_API_KEY environment variable or pass openai_api_key parameter.")
-        
-        self.openai_client = OpenAI(api_key=self.openai_api_key)
+        # Initialize Hugging Face embeddings model
+        print(f"Loading Hugging Face embedding model: {self.embedding_model_name}")
+        print("Note: First run will download the model (~80MB). This may take a few minutes.")
+        self.embeddings = SentenceTransformer(self.embedding_model_name)
+        print(f"✓ Model loaded successfully! Embedding dimension: {self.embeddings.get_sentence_embedding_dimension()}")
         
         # Initialize ChromaDB
         self.chroma_client = chromadb.PersistentClient(path=chroma_db_path)
@@ -280,21 +277,15 @@ class SimpleTriageSystem:
         return chunks
     
     def create_embedding(self, text: str) -> List[float]:
-        """Create embedding for text using OpenAI"""
+        """Create embedding for text using Hugging Face SentenceTransformer"""
         if not text or not text.strip():
             text = " "  # Empty string causes issues
         
-        # Truncate if too long (OpenAI has a token limit, roughly 8000 tokens = 32000 chars)
-        max_chars = 30000
-        if len(text) > max_chars:
-            text = text[:max_chars]
-        
         try:
-            response = self.openai_client.embeddings.create(
-                model=self.embedding_model,
-                input=text
-            )
-            return response.data[0].embedding
+            # Encode text to embedding vector
+            embedding = self.embeddings.encode(text, convert_to_numpy=True)
+            # Convert numpy array to list for ChromaDB
+            return embedding.tolist()
         except Exception as e:
             print(f"Error creating embedding: {e}")
             raise
@@ -372,28 +363,37 @@ class SimpleTriageSystem:
                         results["skipped"] += 1
                         continue
                     
-                    # Create embeddings for all chunks
+                    # Batch encode all chunks for better performance
+                    try:
+                        embeddings_array = self.embeddings.encode(
+                            chunks,
+                            batch_size=32,
+                            convert_to_numpy=True,
+                            show_progress_bar=False
+                        )
+                        # Convert numpy arrays to lists for ChromaDB
+                        chunk_embeddings = [emb.tolist() for emb in embeddings_array]
+                    except Exception as e:
+                        print(f"\n  Error: Failed to create embeddings: {e}")
+                        results["failed"] += 1
+                        results["errors"].append(f"Failed to create embeddings for {file_path.name}: {str(e)}")
+                        continue
+                    
+                    # Prepare metadata and IDs for all chunks
                     chunk_ids = []
-                    chunk_embeddings = []
                     chunk_documents = []
                     chunk_metadatas = []
                     
-                    for i, chunk in enumerate(chunks):
-                        try:
-                            embedding = self.create_embedding(chunk)
-                            chunk_ids.append(f"{file_data['file_name']}_chunk_{i}")
-                            chunk_embeddings.append(embedding)
-                            chunk_documents.append(chunk)
-                            chunk_metadatas.append({
-                                "file_name": file_data["file_name"],
-                                "file_path": file_data["file_path"],
-                                "file_type": file_type,
-                                "chunk_index": i,
-                                "total_chunks": num_chunks
-                            })
-                        except Exception as e:
-                            print(f"\n  Warning: Failed to create embedding for chunk {i}: {e}")
-                            continue
+                    for i in range(num_chunks):
+                        chunk_ids.append(f"{file_data['file_name']}_chunk_{i}")
+                        chunk_documents.append(chunks[i])
+                        chunk_metadatas.append({
+                            "file_name": file_data["file_name"],
+                            "file_path": file_data["file_path"],
+                            "file_type": file_type,
+                            "chunk_index": i,
+                            "total_chunks": num_chunks
+                        })
                     
                     # Store all chunks in ChromaDB
                     if chunk_ids:
@@ -460,8 +460,7 @@ class SimpleTriageSystem:
 
 def process_data_folder(
     data_dir: Optional[str] = None,
-    openai_api_key: Optional[str] = None,
-    embedding_model: str = "text-embedding-3-small",
+    embedding_model: str = "all-MiniLM-L6-v2",
     chroma_db_path: Optional[str] = None,
     collection_name: str = "knowledge_items",
     chunk_size: int = 1000,
@@ -472,8 +471,7 @@ def process_data_folder(
     
     Args:
         data_dir: Path to data folder (default: root/data)
-        openai_api_key: OpenAI API key (default: from OPENAI_API_KEY env var)
-        embedding_model: OpenAI embedding model (default: text-embedding-3-small)
+        embedding_model: Hugging Face embedding model (default: all-MiniLM-L6-v2)
         chroma_db_path: Path to ChromaDB (default: root/chroma_db)
         collection_name: ChromaDB collection name (default: knowledge_items)
         chunk_size: Size of text chunks in characters (default: 1000)
@@ -492,16 +490,9 @@ def process_data_folder(
     if chroma_db_path is None:
         chroma_db_path = str(root_dir / "chroma_db")  # ChromaDB at root level
     
-    if openai_api_key is None:
-        openai_api_key = os.getenv("OPENAI_API_KEY")
-    
-    if not openai_api_key:
-        raise ValueError("OpenAI API key is required. Set OPENAI_API_KEY environment variable or pass openai_api_key parameter.")
-    
-    # Initialize system
+    # Initialize system (no API key needed for Hugging Face embeddings)
     system = SimpleTriageSystem(
         data_dir=data_dir,
-        openai_api_key=openai_api_key,
         embedding_model=embedding_model,
         chroma_db_path=chroma_db_path,
         collection_name=collection_name,
@@ -519,26 +510,20 @@ def main():
     """Main function to process all files in data folder"""
     import sys
     
-    # Configuration
-    # .env file is loaded at module level, so os.getenv will get it from there
-    openai_api_key = os.getenv("OPENAI_API_KEY")
-    
-    if not openai_api_key:
-        print("Error: OPENAI_API_KEY not found")
-        print("Please set it in one of the following ways:")
-        print("1. Create a .env file in backend/ or root directory with: OPENAI_API_KEY=your_api_key")
-        print("2. Set environment variable: export OPENAI_API_KEY=your_api_key")
-        print("3. Pass it as parameter to process_data_folder()")
-        sys.exit(1)
-    
-    # Process all files
+    # Process all files (no API key needed for Hugging Face embeddings)
     print("=" * 60)
     print("Simple Triage System - Processing Data Folder")
+    print("Using Hugging Face embeddings (no API key required)")
     print("=" * 60)
     
+    # Note: Existing ChromaDB data may need to be re-embedded
+    # Hugging Face embeddings have different dimensions than OpenAI embeddings
+    print("\n⚠️  IMPORTANT: If you have existing embeddings in ChromaDB created with OpenAI,")
+    print("   they will have different dimensions and must be re-embedded.")
+    print("   Consider clearing ChromaDB or using a new collection name.\n")
+    
     results = process_data_folder(
-        openai_api_key=openai_api_key,
-        embedding_model="text-embedding-3-small"
+        embedding_model="all-MiniLM-L6-v2"
     )
     
     # Example search
@@ -550,8 +535,7 @@ def main():
     root_dir = script_dir.parent
     system = SimpleTriageSystem(
         data_dir=str(root_dir / "data"),
-        openai_api_key=openai_api_key,
-        embedding_model="text-embedding-3-small",
+        embedding_model="all-MiniLM-L6-v2",
         chroma_db_path=str(root_dir / "chroma_db"),
         collection_name="knowledge_items"
     )
