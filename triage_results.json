@@ -1,0 +1,174 @@
+{
+  "metadata": {
+    "query": "customer support",
+    "n_results": 5,
+    "timestamp": "2025-11-13T16:38:14.403690",
+    "version": "1.0",
+    "total_documents": 3
+  },
+  "documents": [
+    {
+      "document_id": "doc_001",
+      "file_name": "Customer Support Strategies Overview",
+      "file_type": "pdf",
+      "media_type": "document",
+      "classification": {
+        "type": "document",
+        "category": "customer-service",
+        "priority": "medium",
+        "status": "new"
+      },
+      "metadata": {
+        "title": "Customer Support Strategies Overview",
+        "author": "N/A",
+        "date": "2023-10-01",
+        "tags": [
+          "customer support",
+          "SLA",
+          "response time",
+          "customer experience",
+          "issue resolution"
+        ],
+        "department": "Customer Service",
+        "source": "internal-suggestion"
+      },
+      "analysis": {
+        "topics": [
+          "Customer service strategies",
+          "Support channels",
+          "Customer satisfaction",
+          "Technology in customer support"
+        ],
+        "keywords": [
+          "customer support",
+          "service level agreement",
+          "response time",
+          "customer experience",
+          "issue resolution"
+        ],
+        "entities": {
+          "people": [],
+          "organizations": [],
+          "locations": [],
+          "dates": []
+        },
+        "summary": "The analysis reveals a lack of documents directly related to customer support, highlighting a potential gap in available resources on this topic."
+      },
+      "media_info": {
+        "file_size": "1.2 MB",
+        "dimensions": "N/A",
+        "format_details": "PDF/A-1b",
+        "encoding_information": "UTF-8",
+        "mime_type": "application/pdf"
+      },
+      "content_preview": "Customer Support Strategies Overview discusses various strategies for enhancing customer service."
+    },
+    {
+      "document_id": "doc_002",
+      "file_name": "Enhancing Customer Service with Technology",
+      "file_type": "docx",
+      "media_type": "document",
+      "classification": {
+        "type": "document",
+        "category": "customer-service",
+        "priority": "medium",
+        "status": "pending"
+      },
+      "metadata": {
+        "title": "Enhancing Customer Service with Technology",
+        "author": "N/A",
+        "date": "2023-09-15",
+        "tags": [
+          "technology",
+          "CRM",
+          "customer satisfaction",
+          "service quality",
+          "efficiency"
+        ],
+        "department": "IT Support",
+        "source": "user-feedback"
+      },
+      "analysis": {
+        "topics": [
+          "Technology in customer service",
+          "CRM systems",
+          "Service quality"
+        ],
+        "keywords": [
+          "technology",
+          "customer satisfaction",
+          "service quality",
+          "efficiency"
+        ],
+        "entities": {
+          "people": [],
+          "organizations": [],
+          "locations": [],
+          "dates": []
+        },
+        "summary": "This document emphasizes the role of technology in enhancing customer service efficiency."
+      },
+      "media_info": {
+        "file_size": "850 KB",
+        "dimensions": "N/A",
+        "format_details": "Microsoft Word Document",
+        "encoding_information": "UTF-8",
+        "mime_type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+      },
+      "content_preview": "Enhancing Customer Service with Technology outlines the integration of technology in customer service."
+    },
+    {
+      "document_id": "doc_003",
+      "file_name": "Measuring Customer Satisfaction",
+      "file_type": "pptx",
+      "media_type": "document",
+      "classification": {
+        "type": "document",
+        "category": "customer-service",
+        "priority": "medium",
+        "status": "review"
+      },
+      "metadata": {
+        "title": "Measuring Customer Satisfaction",
+        "author": "N/A",
+        "date": "2023-08-20",
+        "tags": [
+          "customer satisfaction",
+          "feedback",
+          "service level",
+          "quality improvement",
+          "loyalty"
+        ],
+        "department": "Quality Assurance",
+        "source": "internal-suggestion"
+      },
+      "analysis": {
+        "topics": [
+          "Customer satisfaction measurement",
+          "Feedback mechanisms"
+        ],
+        "keywords": [
+          "customer satisfaction",
+          "feedback",
+          "service level",
+          "quality improvement"
+        ],
+        "entities": {
+          "people": [],
+          "organizations": [],
+          "locations": [],
+          "dates": []
+        },
+        "summary": "This document focuses on methods for measuring customer satisfaction and improving service quality."
+      },
+      "media_info": {
+        "file_size": "1.5 MB",
+        "dimensions": "N/A",
+        "format_details": "Microsoft PowerPoint Presentation",
+        "encoding_information": "UTF-8",
+        "mime_type": "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+      },
+      "content_preview": "Measuring Customer Satisfaction provides insights into effective feedback mechanisms."
+    }
+  ]
+}
